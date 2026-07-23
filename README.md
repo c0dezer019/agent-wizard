@@ -62,14 +62,14 @@ Prints an estimated semver and exits — no TTY needed. There's no `package.json
 
 | Key | Action |
 |---|---|
-| `←` / `→` | switch tabs (Project / User / Plugin / Sessions) |
-| `↑` / `↓` | move selection (scrolls to keep selection visible) |
-| `Enter` | on an agent: launch it (`claude --agent <name>`, foreground); on "+ New agent": create one; in Project bookmarks mode: enter that project's agent list; on Sessions: resume it (`claude --resume <id>`, same agent it last used) |
+| `←` / `→` | switch tabs (Project / User / Plugin / Sessions / Teams) |
+| `↑` / `↓` | move selection (scrolls to keep selection visible; section headers like `team leads:`/`recommended agents:`/`others:` are skipped over) |
+| `Enter` | on an agent: launch it (`claude --agent <name>`, foreground); on "+ New agent": create one; in Project bookmarks mode: enter that project's agent list; on Sessions: resume it (`claude --resume <id>`, same agent it last used); on Teams, "+ New team": build one; on a team: open its detail menu (reassign orchestrator, add/remove member, rename, regenerate prompt, delete) |
 | `a` | (Sessions tab) resume the selected session under a different agent, or with none, instead of the default (same agent as before) |
 | `v` | view selected agent's raw file (any tab, incl. Plugin) |
 | `c` | copy selected agent's file into another project's `.claude/agents/` (any tab, incl. Plugin — not the bookmarks list itself). Pick cwd, a bookmark, or type a new path; confirms before overwriting a same-named file at the destination |
 | `e` | edit selected agent with `$EDITOR` (Project/User only) |
-| `x` | delete selected agent, after retyping its name to confirm (Project/User only). On a tracked plugin agent (shown in User), untracks instead — the plugin file itself is never touched |
+| `x` | delete selected agent, after retyping its name to confirm (Project/User only). On a tracked plugin agent (shown in User), untracks instead — the plugin file itself is never touched. On the Teams tab, deletes the selected team (same retype-to-confirm) — never touches any agent file |
 | `u` | (Plugin tab) track/untrack the selected agent into the User tab — see Scopes below |
 | `b` | (Project tab) jump between cwd and bookmarks |
 | `Esc` | (Project tab, inside a bookmark project) back to bookmarks list |
@@ -85,7 +85,8 @@ Prints an estimated semver and exits — no TTY needed. There's no `package.json
   - `bookmarks`: flat list of remembered project folders (`~/.claude/agent-wizard/config.json`). `d` removes a bookmark (non-destructive, no confirmation).
   - `bookmark-project`: one bookmarked project's agents, same writable list as cwd. `Esc` → bookmarks list, `b` → cwd.
   - `b` resumes whichever bookmark state you last left; backing all the way out forgets it, so the next `b` from cwd goes to the list.
-- **User** — `~/.claude/agents/` (personal, all projects). Writable. Also shows any plugin agents you've "tracked" (see Plugin below), mixed into the same list — they're real rows here, with the same Enter/`v`/`e`/`x`. Detects the cwd's stack (`package.json` deps, `requirements.txt`/`pyproject.toml`, `go.mod`, `Cargo.toml`, `Gemfile`, `Dockerfile`, etc. — see `lib/detect.js`) and, when both sides land non-empty, splits the list into a `recommended agents:` section (agent name/description matches a detected stack keyword) and an `others:` section beneath it. Falls back to the flat list otherwise. Section headers are inert — `↑`/`↓` skip over them, no action key does anything on them.
+- **User** — `~/.claude/agents/` (personal, all projects). Writable. Also shows any plugin agents you've "tracked" (see Plugin below), mixed into the same list — they're real rows here, with the same Enter/`v`/`e`/`x`. Any agent that orchestrates a team (assigned to a team's orchestrator slot, see Team builder below) gets pulled into its own `team leads:` section at the top of the list, one glance away instead of buried alphabetically. Below that, detects the cwd's stack (`package.json` deps, `requirements.txt`/`pyproject.toml`, `go.mod`, `Cargo.toml`, `Gemfile`, `Dockerfile`, etc. — see `lib/detect.js`) and, when both sides land non-empty, splits the remaining agents into a `recommended agents:` section (agent name/description matches a detected stack keyword) and an `others:` section beneath it. Falls back to a flat list (or just `others:`, once any `team leads:` section is showing) otherwise. Section headers are inert — `↑`/`↓` skip over them, no action key does anything on them.
+- **Teams** — `~/.claude/agent-wizard/teams.json`. Named groups of agents with one orchestrator slot and a member roster — see Team builder below. Writable (create/reassign/rename/delete); `v`/`e`/`c` don't apply here, there's no single file backing a team.
 - **Plugin** — `~/.claude/plugins/marketplaces/**/agents/*.md`. All agents from plugins. Some plugins may include an agent with same name as another. Differentiated with a column that shows plugin it belongs to. Read-only in this tab (`e`/`x` do nothing here) — but `u` tracks/untracks the highlighted agent into the User tab (marked `★` here once tracked), for when you own that plugin/marketplace checkout and want to edit it directly. Tracking only remembers the file path (`~/.claude/agent-wizard/config.json`, `trackedPluginAgents`) — it does **not** copy the file into `~/.claude/agents/`, so editing a tracked agent from the User tab edits the plugin's real file in place. Only do this for a plugin you own or are developing; untracking (`x` on the linked row, or `u` again from the Plugin tab) just forgets the pointer and never touches the file.
 - **Sessions** — past `claude` launches for whichever project is currently active (cwd, or the selected bookmark project), newest first. Backed by agent-wizard's own log (`~/.claude/agent-wizard/sessions.json`), written every time it launches or resumes a session — not by parsing Claude Code's transcripts, so the agent name shown is exactly what agent-wizard passed via `--agent`, never a guess. Each row shows relative time, that agent (or "no agent"), and the session ID. `Enter` resumes with `claude --resume <id>` and no `--agent` override — Claude Code persists whichever agent (if any) that session was started with. `a` opens a picker to resume under a different agent instead, or with none (best effort: there's no documented CLI flag to force-clear an agent from a session that already had one). Read-only tab; `v`/`e`/`c`/`x` do nothing here. The session ID itself is still borrowed from Claude Code (it's just the `.jsonl` filename under `~/.claude/projects/<encoded-project-path>/`, per Claude Code's own docs) — that's the only thing read from its storage.
 
@@ -99,6 +100,16 @@ Prints an estimated semver and exits — no TTY needed. There's no `package.json
 
 Falls back to the manual template if `claude` CLI is missing, the `-p` call fails, or an interactive session ends without writing the file. `$EDITOR` opens afterward either way, to review/adjust before it's final.
 
+## Team builder
+
+The Teams tab groups agents into named teams: one **orchestrator** slot plus a growing list of **members**. "+ New team" asks for a name, then walks you through assigning the orchestrator and adding members, all from the same picker used everywhere else in this tool (`+ Create new agent for this slot…` drops into the normal create flow; picking an existing agent assigns it).
+
+- **Orchestrator picker is ranked, not alphabetical.** It scores every candidate agent by how "lead/manager-shaped" its name and description read (`lib/detect.js`'s `roleContextScore` — stems like `lead`/`staff`/`coordinat`, words like `director`/`head`/`chief`, phrase bonuses like `engineering manager`; deliberately excludes `architect`/`manage`/`orchestrat` on their own, since those read as technical terms — "react-architect-ts", "build-master" — far more often than people-leadership) and defaults to only showing agents that score above zero. `Show all N agents…` is one keystroke away if nothing scores or you want to override the recommendation. Member assignment uses the same picker but alphabetical, unranked — any user/project agent is fair game.
+- **★ Promote a senior/principal agent to lead…** — right there in the orchestrator picker, for when nothing existing reads as a lead yet. Ranks your agents by a separate seniority score (`senior`/`principal`/`staff`/`sr`) and lets you fork one: pick a name (defaults to `<source>-lead`), optionally give delegation guidance ("who should own what," "watch for X"), then either auto-draft (a tool-disabled `claude -p` call using `promote_to_lead.md` as system prompt — rewrites the body from "you implement/fix/review" into "you review, delegate, and set standards," keeping the original's domain expertise intact), finish interactively, or just copy the file to hand-edit yourself. Assigning the result as orchestrator wires it into the new team immediately.
+- Warns before assigning an **existing** agent (one that already has its own job) as orchestrator, since the roster block below rewrites part of its file.
+- Once a team has an orchestrator, its `.md` file gets a managed block appended (delimited by HTML comments keyed to the team's id, so a `-->` in the team name can't break it) listing the team and its members by name, instructing the orchestrator to delegate to them via the Task tool. Re-running "Regenerate orchestrator prompt" (or any add/remove/rename) rewrites just that block in place — nothing else in the file is touched. Skipped (with a note explaining why) if the orchestrator is a read-only plugin agent, its file can't be found, or it's a project agent from a project this session doesn't have open.
+- A team's detail screen (Enter on a team row): reassign orchestrator, add/remove a member, rename the team, regenerate the orchestrator's prompt on demand, or delete the team (retype its name to confirm — deleting a team never deletes any agent file, it just strips that team's managed block back out of the former orchestrator's file).
+
 ## Files
 
 - `agent-wizard.js` — the script
@@ -107,11 +118,13 @@ Falls back to the manual template if `claude` CLI is missing, the `-p` call fail
 - `assets/banner.png` — full logo (wizard + wordmark), used at the top of this README
 - `RELEASE_NOTES.md` — hand-maintained changelog; the TUI's header box reads its first 4 lines on startup. Add an entry here alongside any user-visible change
 - `lib/version.js` — estimates semver from git log conventional-commit prefixes, backs `--version`/`-v` and the header box's version display
-- `lib/detect.js` — detects cwd's stack from manifest files/deps, matches agent name/description against detected keywords, backs the User tab's `recommended agents:` / `others:` split
+- `lib/detect.js` — detects cwd's stack from manifest files/deps, matches agent name/description against detected keywords, backs the User tab's `recommended agents:` / `others:` split; also scores agents for the team-builder orchestrator picker (`roleContextScore`) and the promote-to-lead seniority picker (`seniorityScore`)
+- `lib/teams.js` — load/save/validate teams (`~/.claude/agent-wizard/teams.json`) and the pure create/rename/delete/set-orchestrator/add-member/remove-member mutators, backs the Teams tab
 - `lib/session-log.js` — agent-wizard's own record of launched/resumed sessions (`~/.claude/agent-wizard/sessions.json`), backs the Sessions tab
 - `lib/sessions.js` — the one bit borrowed from Claude Code's own storage: locates `~/.claude/projects/<encoded-path>/` and recovers a just-launched session's ID from its `.jsonl` filename
 - `install.sh` — macOS/Linux installer (symlinks into a bin dir on `PATH`)
 - `install.ps1` — Windows installer (symlink, or shim fallback without Developer Mode/admin)
 - `add_agent.md` — system prompt for the non-interactive auto-draft path
 - `finish_agent_interactive.md` — system prompt for the interactive finish path
+- `promote_to_lead.md` — system prompt for promote-to-lead's auto-draft path, rewrites an IC agent's body into a lead's
 - `lsagents` — dev convenience shim (hardcoded path, not what `install.sh` produces)

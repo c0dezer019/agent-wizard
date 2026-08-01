@@ -45,7 +45,7 @@ const {
   renderList,
   getRecentReleaseNotes,
 } = require("./lib/render");
-const { showHelp } = require("./lib/help");
+const { showHelp, showHotkeys } = require("./lib/help");
 const {
   runAgentSession,
   resumeSession,
@@ -344,6 +344,8 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
       await searchFlow(cwd, cwdAgentsDir, cfg, provider);
     } else if (key.str === "?") {
       await showHelp(provider);
+    } else if (key.name === "h") {
+      await showHotkeys(provider);
     }
   }
 }

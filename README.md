@@ -76,6 +76,7 @@ Prints an estimated semver and exits — no TTY needed. There's no `package.json
 | `d` | (Project tab, bookmarks list) remove highlighted bookmark |
 | `/` | search every scope at once (Project cwd + every bookmarked project + User + Plugin) by name, description, or project/plugin label; `Enter` launches a result, `Tab` opens a menu for it (Launch/View/Edit/Delete/Copy, or Launch/View/Track/Copy for an untracked plugin result) — no bare-letter or Ctrl hotkeys here, since letters are needed for typing the query and Ctrl combos like Ctrl+V are often claimed by the terminal/OS as Paste |
 | `?` | help on writing a good agent (name/description/tools/model/system-prompt) |
+| `h` | commands/hotkeys reference — full per-tab key list, since the footer only shows the essentials |
 | `q` | quit (main list); back (menus/viewer/help) |
 
 ## Scopes

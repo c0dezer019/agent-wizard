@@ -6,9 +6,10 @@ const path = require("path");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
 
-const { TABS, BUILTIN_NAMES } = require("./lib/constants");
+const { TABS, tabsFor, BUILTIN_NAMES } = require("./lib/constants");
 const { computeViewport, truncate, expandHome } = require("./lib/util");
-const { configFile, loadConfig, saveConfig } = require("./lib/config");
+const { configFile, loadConfig, saveConfig, loadMode, saveMode } = require("./lib/config");
+const { CLAUDE_PROVIDER, CODEX_PROVIDER, getProvider } = require("./lib/provider");
 const {
   parseFrontmatter,
   loadAgentFile,
@@ -44,7 +45,7 @@ const {
   renderList,
   getRecentReleaseNotes,
 } = require("./lib/render");
-const { showHelp } = require("./lib/help");
+const { showHelp, showHotkeys } = require("./lib/help");
 const {
   runAgentSession,
   resumeSession,
@@ -77,16 +78,17 @@ function stateKey(tabKey, projectMode) {
   return "project";
 }
 
-async function listLoop() {
+async function listLoop(initialProvider = CLAUDE_PROVIDER) {
   let cwd = process.cwd();
-  const cfg = loadConfig();
+  let provider = initialProvider;
+  let cfg = loadConfig(provider);
   const recentNotes = getRecentReleaseNotes(__dirname, 4);
   const version = computeVersion(__dirname);
   const protocol = detectImageProtocol();
   const logoBase64 = protocol ? loadLogoBase64(__dirname) : null;
   const imageLogo = logoBase64 ? { protocol, base64: logoBase64 } : null;
   const spellBase64 = protocol ? loadSpellBase64(__dirname) : null;
-  let cwdAgentsDir = path.join(cwd, ".claude", "agents");
+  let cwdAgentsDir = provider.projectAgentsDir(cwd);
   let selectedBookmarkRoot = null;
   let projectMode = "cwd";
   let tabIndex = 0;
@@ -114,7 +116,7 @@ async function listLoop() {
 
   function currentProjectAgentsDir() {
     if (projectMode === "bookmark-project" && selectedBookmarkRoot) {
-      return path.join(selectedBookmarkRoot, ".claude", "agents");
+      return provider.projectAgentsDir(selectedBookmarkRoot);
     }
     return cwdAgentsDir;
   }
@@ -137,9 +139,10 @@ async function listLoop() {
 
   // Bundles what the team-builder flows (lib/actions.js) need to resolve
   // agent candidates and write orchestrator prompts — cwd/cwdAgentsDir/cfg
-  // for buildSearchIndex, imageLogo/spellBase64 for the prompt widgets, and
-  // the current scan `data` so a fresh "create new agent" can target either
-  // project or user scope.
+  // for buildSearchIndex, imageLogo/spellBase64 for the prompt widgets, the
+  // active provider (Claude vs Codex — everything file-format/CLI-specific
+  // downstream reads this), and the current scan `data` so a fresh "create
+  // new agent" can target either project or user scope.
   function teamCtx(currentData) {
     return {
       cwd,
@@ -147,6 +150,7 @@ async function listLoop() {
       cfg,
       imageLogo,
       spellBase64,
+      provider,
       data: currentData,
     };
   }
@@ -158,7 +162,7 @@ async function listLoop() {
       return `Failed to jump to ${root}: ${err.message}`;
     }
     cwd = process.cwd();
-    cwdAgentsDir = path.join(cwd, ".claude", "agents");
+    cwdAgentsDir = provider.projectAgentsDir(cwd);
     selectedBookmarkRoot = null;
     projectMode = "cwd";
     selIndex.project = 0;
@@ -166,10 +170,29 @@ async function listLoop() {
     return `Jumped to ${cwd}`;
   }
 
+  // Switches Claude <-> Codex mode at runtime. Config/bookmarks/teams/session
+  // log are per-provider (see lib/config.js, lib/teams.js, lib/session-log.js)
+  // so cfg is reloaded fresh; every tab's selection/scroll state resets to 0
+  // rather than trying to carry over indices into what may be a
+  // differently-shaped tab list (Codex has no Plugin tab — see
+  // lib/constants.js: tabsFor).
+  function switchProvider(next) {
+    provider = next;
+    saveMode(provider.id);
+    cfg = loadConfig(provider);
+    cwdAgentsDir = provider.projectAgentsDir(cwd);
+    selectedBookmarkRoot = null;
+    projectMode = "cwd";
+    tabIndex = 0;
+    for (const k of Object.keys(selIndex)) selIndex[k] = 0;
+    for (const k of Object.keys(scrollOffset)) scrollOffset[k] = 0;
+  }
+
   for (;;) {
-    const tabKey = TABS[tabIndex];
+    const tabs = tabsFor(provider);
+    const tabKey = tabs[tabIndex];
     const sKey = stateKey(tabKey, projectMode);
-    const data = scanAll(cwd, currentProjectAgentsDir(), cfg);
+    const data = scanAll(cwd, currentProjectAgentsDir(), cfg, provider);
     let rows = rowsFor(data, tabKey, projectMode, cfg);
     if (selIndex[sKey] >= rows.length)
       selIndex[sKey] = Math.max(0, rows.length - 1);
@@ -195,6 +218,7 @@ async function listLoop() {
       recentNotes,
       imageLogo,
       version,
+      provider,
     );
     status = "";
 
@@ -203,8 +227,9 @@ async function listLoop() {
 
     if ((key.ctrl && key.name === "c") || key.name === "q") return;
     else if (key.name === "left")
-      tabIndex = (tabIndex + TABS.length - 1) % TABS.length;
-    else if (key.name === "right") tabIndex = (tabIndex + 1) % TABS.length;
+      tabIndex = (tabIndex + tabs.length - 1) % tabs.length;
+    else if (key.name === "right") tabIndex = (tabIndex + 1) % tabs.length;
+    else if (key.str === "p") switchProvider(provider.id === "codex" ? CLAUDE_PROVIDER : CODEX_PROVIDER);
     else if (key.name === "up") {
       let next = Math.max(0, selIndex[sKey] - 1);
       while (next > 0 && rows[next] && rows[next].kind === "section")
@@ -245,7 +270,7 @@ async function listLoop() {
           cfg.bookmarks = cfg.bookmarks.filter((b) => b !== row.root);
           status = `Removed bookmark: ${row.root}`;
         }
-        saveConfig(cfg);
+        saveConfig(cfg, provider);
         if (row.root === selectedBookmarkRoot) selectedBookmarkRoot = null;
       }
     } else if (
@@ -260,10 +285,10 @@ async function listLoop() {
       const row = rows[selIndex[sKey]];
       if (row) {
         if (tabKey === "sessions") {
-          if (row.kind === "session") status = resumeSession(row, undefined);
+          if (row.kind === "session") status = resumeSession(row, undefined, provider);
         } else if (tabKey === "project" && projectMode === "bookmarks") {
           if (row.kind === "add-bookmark") {
-            const picked = await addProjectFolder(cwd, cfg);
+            const picked = await addProjectFolder(cwd, cfg, provider);
             if (picked && !picked.isGlob) enterBookmarkProject(picked.root);
           } else if (row.kind === "bookmark") {
             enterBookmarkProject(row.root);
@@ -273,16 +298,16 @@ async function listLoop() {
           else if (row.kind === "team")
             status = await teamDetailFlow(row.teamId, teamCtx(data));
         } else if (row.kind === "new") {
-          status = (await createFlow(data, tabKey, imageLogo, spellBase64)).note;
+          status = (await createFlow(data, tabKey, imageLogo, spellBase64, provider)).note;
         } else if (!row.virtual) {
-          status = runAgentSession(row, activeProjectRoot());
+          status = runAgentSession(row, activeProjectRoot(), provider);
         }
       }
     } else if (key.str === "a" && tabKey === "sessions") {
       rows = rowsFor(data, tabKey, projectMode, cfg);
       const row = rows[selIndex[sKey]];
       if (row && row.kind === "session")
-        status = await pickAgentAndResume(row, data);
+        status = await pickAgentAndResume(row, data, provider);
     } else if (key.name === "v") {
       rows = rowsFor(data, tabKey, projectMode, cfg);
       const row = rows[selIndex[sKey]];
@@ -296,7 +321,7 @@ async function listLoop() {
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) {
         status = row.linked
-          ? untrackPluginAgent(cfg, row)
+          ? untrackPluginAgent(cfg, row, provider)
           : await deleteAgent(row);
       }
     } else if (key.name === "x" && tabKey === "teams") {
@@ -310,15 +335,17 @@ async function listLoop() {
     ) {
       rows = rowsFor(data, tabKey, projectMode, cfg);
       const row = rows[selIndex[sKey]];
-      if (row && !row.virtual) status = await copyAgentFlow(row, cwd, cfg);
+      if (row && !row.virtual) status = await copyAgentFlow(row, cwd, cfg, provider);
     } else if (key.str === "u" && tabKey === "plugin") {
       rows = rowsFor(data, tabKey, projectMode, cfg);
       const row = rows[selIndex[sKey]];
-      if (row && !row.virtual) status = toggleTrackedPluginAgent(cfg, row);
+      if (row && !row.virtual) status = toggleTrackedPluginAgent(cfg, row, provider);
     } else if (key.str === "/") {
-      await searchFlow(cwd, cwdAgentsDir, cfg);
+      await searchFlow(cwd, cwdAgentsDir, cfg, provider);
     } else if (key.str === "?") {
-      await showHelp();
+      await showHelp(provider);
+    } else if (key.name === "h") {
+      await showHotkeys(provider);
     }
   }
 }
@@ -391,6 +418,16 @@ function checkWindowsTerminalRecommendation() {
   });
 }
 
+// CLI flags (--codex/--claude) pick the mode for this launch only — they
+// don't overwrite the persisted mode.json (see lib/config.js: loadMode/
+// saveMode), so the next plain launch still reopens in whatever mode was
+// last active via the in-app 'p' toggle.
+function initialProviderFromArgv(argv) {
+  if (argv.includes("--codex")) return CODEX_PROVIDER;
+  if (argv.includes("--claude")) return CLAUDE_PROVIDER;
+  return getProvider(loadMode());
+}
+
 async function main() {
   if (!process.stdin.isTTY) {
     console.error(
@@ -408,7 +445,7 @@ async function main() {
     triggerRepaint();
   });
   try {
-    await listLoop();
+    await listLoop(initialProviderFromArgv(process.argv));
   } finally {
     process.stdout.removeListener("resize", triggerRepaint);
     exitAltScreen();
@@ -446,8 +483,22 @@ module.exports = {
   buildInteractivePrompt,
 };
 
+const USAGE = `Usage: lsagents [options]
+
+Options:
+  --claude       Launch in Claude mode (this run only)
+  --codex        Launch in Codex mode (this run only)
+  --update       Update agent-wizard to the latest version
+  -v, --version  Print the installed version
+  -h, --help     Show this help message
+
+Run with no options to launch the TUI in the last-used mode.`;
+
 if (require.main === module) {
-  if (process.argv.includes("--version") || process.argv.includes("-v")) {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log(USAGE);
+    process.exit(0);
+  } else if (process.argv.includes("--version") || process.argv.includes("-v")) {
     console.log(computeVersion(__dirname) || "unknown (not a git checkout)");
     process.exit(0);
   } else if (process.argv.includes("--update")) {

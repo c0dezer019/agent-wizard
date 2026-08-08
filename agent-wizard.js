@@ -341,7 +341,7 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) status = toggleTrackedPluginAgent(cfg, row, provider);
     } else if (key.str === "/") {
-      await searchFlow(cwd, cwdAgentsDir, cfg, provider);
+      await searchFlow(cwd, cwdAgentsDir, cfg, provider, data);
     } else if (key.str === "?") {
       await showHelp(provider);
     } else if (key.name === "h") {

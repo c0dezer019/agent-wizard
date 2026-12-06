@@ -6,6 +6,7 @@ header box reads the first 4 lines here on startup (see
 any user-visible change, same turn as the code/README update, so the header
 stays accurate.
 
+- 2026-12-06: Removed unnecessary documentation.
 - 2026-12-02: Resuming a session now passes `--agent` with the last used agent (`lib/actions.js`) — Claude Code was not restoring it on `--resume` alone.
 - 2026-08-08: Fixed search (`/`) rebuilding its full index on every keystroke/scroll tick — index now only rebuilds after an action that could change results (delete, track/untrack, etc.), fixing the lag.
 - 2026-08-08: Opening search (`/`) for the first time no longer re-scans the cwd project dir, user dir, and plugin marketplaces from scratch — reuses the main list loop's already-fresh scan result (`buildSearchIndexFromScan` in `lib/scan.js`) instead, fixing the visible lag on first `/` press. Bookmarked project folders still get a fresh look since scanAll only knows the active project.

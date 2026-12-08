@@ -4,6 +4,33 @@ Detailed engineering log (what changed, why, measured impact). The short
 user-facing summary lives in `RELEASE_NOTES.md`, which also feeds the TUI
 header.
 
+## 2026-12-07 — Unrelated fix: `lib/scan.js` was treated as binary
+
+A literal NUL byte in the dedupe key string made git and grep treat the file
+as binary (no diffs, skipped by searches). Now written as the `"\0"` escape;
+same runtime value.
+
+## 2026-12-07 — Recommended agents: Kotlin/Android and other mobile stacks
+
+### Symptom
+In a Kotlin/Android project, `kotlin-engineer` was not listed under
+`recommended agents:`.
+
+### Root cause
+`detectStackTags` tagged any Gradle project `java` only and never read the
+build files. The agent's tags are `kotlin` and `android`.
+
+### Changes
+- `lib/detect.js`: keyword-match Gradle build/settings files (root and
+  `app/`), `gradle/libs.versions.toml` and `pom.xml`. Detect `pubspec.yaml`,
+  `Package.swift`, `*.xcodeproj`/`*.xcworkspace`, and the `react-native`
+  dependency.
+- `lib/detect.js`: agents named `*flutter*`/`*react-native*` are recommended
+  only when that framework is detected, so they don't show up in native
+  Android/iOS projects (or, for React Native, plain React web projects).
+- `lib/detect.test.js`: new.
+- `README.md`, `RELEASE_NOTES.md`: updated.
+
 ## 2026-12-07 — Performance: scrolling overshoot and slow first search
 
 ### Symptoms

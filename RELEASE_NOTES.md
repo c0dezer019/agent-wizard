@@ -6,6 +6,7 @@ header box reads the first 4 lines here on startup (see
 any user-visible change, same turn as the code/README update, so the header
 stays accurate.
 
+- 2026-12-07: Fixed scrolling overshoot and slow first search: arrow keys no longer rescan the disk, held-key repeats are coalesced, and slow directory walks run in the background (details in CHANGELOG.md).
 - 2026-12-06: Removed unnecessary documentation.
 - 2026-12-02: Resuming a session now passes `--agent` with the last used agent (`lib/actions.js`) — Claude Code was not restoring it on `--resume` alone.
 - 2026-08-08: Fixed search (`/`) rebuilding its full index on every keystroke/scroll tick — index now only rebuilds after an action that could change results (delete, track/untrack, etc.), fixing the lag.

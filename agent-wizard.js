@@ -2,12 +2,14 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
 
 const { TABS, tabsFor, BUILTIN_NAMES } = require("./lib/constants");
-const { computeViewport, truncate, expandHome } = require("./lib/util");
+const { computeViewport, truncate, expandHome, isGlobPattern } = require("./lib/util");
+const bgScan = require("./lib/bg-scan");
 const { configFile, loadConfig, saveConfig, loadMode, saveMode } = require("./lib/config");
 const { CLAUDE_PROVIDER, CODEX_PROVIDER, getProvider } = require("./lib/provider");
 const {
@@ -27,6 +29,7 @@ const {
   exitAltScreen,
   isInAltScreen,
   waitForKey,
+  hasPendingKeys,
   triggerRepaint,
   resumeKeyCapture,
 } = require("./lib/keys");
@@ -71,6 +74,11 @@ const {
 // Main loop
 // ---------------------------------------------------------------------------
 
+// Keys that only move the cursor / switch tabs — the scan result can't have
+// changed, so they reuse it instead of re-walking the disk. Every other key
+// (anything that can run an action, switch project/provider, etc.) rescans.
+const NAV_ONLY_KEYS = new Set(["up", "down", "left", "right", "__resize__"]);
+
 function stateKey(tabKey, projectMode) {
   if (tabKey !== "project") return tabKey;
   if (projectMode === "bookmarks") return "projectBookmarks";
@@ -111,8 +119,42 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
     projectBookmarkProject: 0,
   };
   let status = "";
+  // Last scanAll() result, reused across navigation-only keypresses.
+  let data = null;
+  let dataDirty = true;
 
   process.stdout.write(clearScreen());
+
+  // Background walks (lib/bg-scan.js) for the plugin marketplace tree and
+  // any glob bookmarks: start them now so neither the first frame nor the
+  // first search open has to wait on them. When one lands with a changed
+  // result, rescan + repaint.
+  function prewarmScans() {
+    const jobs = [];
+    if (provider.hasPlugins) {
+      // Same root scanAll()/buildSearchIndex() use (lib/scan.js).
+      jobs.push({
+        kind: "plugin-dirs",
+        arg: path.join(os.homedir(), ".claude", "plugins", "marketplaces"),
+      });
+    }
+    for (const entry of cfg.bookmarks || []) {
+      const pattern = entry && typeof entry === "object" ? entry.glob : entry;
+      if (typeof pattern === "string" && isGlobPattern(pattern))
+        jobs.push({ kind: "bookmark-glob", arg: pattern });
+    }
+    bgScan.prewarm(jobs);
+  }
+  // Only poke the input loop when *this* loop is the one waiting for a key:
+  // a synthetic key landing in a prompt/viewer/confirm screen could be read
+  // as an answer. Otherwise dataDirty alone is enough — the next iteration
+  // rescans once control comes back here.
+  let waitingInMain = false;
+  bgScan.onUpdate(() => {
+    dataDirty = true;
+    if (waitingInMain) triggerRepaint();
+  });
+  prewarmScans();
 
   function currentProjectAgentsDir() {
     if (projectMode === "bookmark-project" && selectedBookmarkRoot) {
@@ -186,13 +228,17 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
     tabIndex = 0;
     for (const k of Object.keys(selIndex)) selIndex[k] = 0;
     for (const k of Object.keys(scrollOffset)) scrollOffset[k] = 0;
+    prewarmScans();
   }
 
   for (;;) {
     const tabs = tabsFor(provider);
     const tabKey = tabs[tabIndex];
     const sKey = stateKey(tabKey, projectMode);
-    const data = scanAll(cwd, currentProjectAgentsDir(), cfg, provider);
+    if (dataDirty || !data) {
+      data = scanAll(cwd, currentProjectAgentsDir(), cfg, provider);
+      dataDirty = false;
+    }
     let rows = rowsFor(data, tabKey, projectMode, cfg);
     if (selIndex[sKey] >= rows.length)
       selIndex[sKey] = Math.max(0, rows.length - 1);
@@ -206,24 +252,34 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
       viewHeight,
     );
 
-    renderList(
-      data,
-      tabIndex,
-      selIndex[sKey],
-      scrollOffset[sKey],
-      viewHeight,
-      status,
-      projectMode,
-      cfg,
-      recentNotes,
-      imageLogo,
-      version,
-      provider,
-    );
-    status = "";
+    // Skip drawing while more keys are already queued (held arrow key
+    // auto-repeat): only the final position is worth a frame, and not
+    // drawing the in-between ones is what lets the cursor stop the moment
+    // the key is released. status survives until a frame actually shows it.
+    if (!hasPendingKeys()) {
+      renderList(
+        data,
+        tabIndex,
+        selIndex[sKey],
+        scrollOffset[sKey],
+        viewHeight,
+        status,
+        projectMode,
+        cfg,
+        recentNotes,
+        imageLogo,
+        version,
+        provider,
+        rows,
+      );
+      status = "";
+    }
 
     setRaw(true);
+    waitingInMain = true;
     const key = await waitForKey();
+    waitingInMain = false;
+    if (!NAV_ONLY_KEYS.has(key.name)) dataDirty = true;
 
     if ((key.ctrl && key.name === "c") || key.name === "q") return;
     else if (key.name === "left")
@@ -435,6 +491,8 @@ async function main() {
     );
     process.exit(1);
   }
+  // Interactive session only: cache/background the slow directory walks.
+  bgScan.enable();
   await checkWindowsTerminalRecommendation();
   checkForUpdate();
   readline.emitKeypressEvents(process.stdin);

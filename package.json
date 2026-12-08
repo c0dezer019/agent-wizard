@@ -1,6 +1,6 @@
 {
   "name": "agent-wizard",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "TUI for browsing, creating, and managing Claude Code agents",
   "bin": {
     "lsagents": "./agent-wizard.js"

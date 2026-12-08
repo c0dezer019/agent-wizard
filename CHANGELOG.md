@@ -4,6 +4,34 @@ Detailed engineering log (what changed, why, measured impact). The short
 user-facing summary lives in `RELEASE_NOTES.md`, which also feeds the TUI
 header.
 
+## 2026-12-08 — Sessions missing from the Sessions tab
+
+### Symptom
+Recent sessions launched from the wizard did not appear in the list.
+
+### Root cause
+The record was written only after `spawnSync` returned. Closing the terminal
+(SIGHUP) or rebooting kills the wizard inside that call, so nothing was saved.
+A session still running was not listed either.
+
+### Change
+- Claude launches get a preset ID (`--session-id`) and are logged before the
+  spawn. Resumes are logged before the spawn for both providers.
+- After exit, a launch with no transcript is removed from the log, and a new
+  ID (from `/clear`) is added. An already-logged ID seen at that point is left
+  alone, so another session in the same folder keeps its agent name.
+- Codex has no preset-ID flag, so a detached helper (`lib/session-watch.js`)
+  polls for the new session and logs it while Codex runs. "New" means the
+  UUIDv7 session ID was created after launch, so an older session still being
+  written in the same folder is not picked. No Codex config or hooks are
+  touched.
+- `sessions.json` is now written to a temp file and renamed, because there are
+  two writers and a half-written file would read as an empty log.
+- Codex session lookup honors `CODEX_HOME`.
+- Files: `lib/actions.js`, `lib/provider.js`, `lib/session-log.js`,
+  `lib/sessions.js`, `lib/codex-sessions.js`, `lib/session-watch.js`,
+  `lib/session-launch.test.js`, `README.md`, `RELEASE_NOTES.md`.
+
 ## 2026-12-07 — Unrelated fix: `lib/scan.js` was treated as binary
 
 A literal NUL byte in the dedupe key string made git and grep treat the file

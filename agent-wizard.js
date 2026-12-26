@@ -11,7 +11,13 @@ const { TABS, tabsFor, BUILTIN_NAMES } = require("./lib/constants");
 const { computeViewport, truncate, expandHome, isGlobPattern } = require("./lib/util");
 const bgScan = require("./lib/bg-scan");
 const { configFile, loadConfig, saveConfig, loadMode, saveMode } = require("./lib/config");
-const { CLAUDE_PROVIDER, CODEX_PROVIDER, getProvider } = require("./lib/provider");
+const {
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
+  ANTIGRAVITY_PROVIDER,
+  getProvider,
+  nextProvider,
+} = require("./lib/provider");
 const {
   parseFrontmatter,
   loadAgentFile,
@@ -141,7 +147,7 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
     for (const entry of cfg.bookmarks || []) {
       const pattern = entry && typeof entry === "object" ? entry.glob : entry;
       if (typeof pattern === "string" && isGlobPattern(pattern))
-        jobs.push({ kind: "bookmark-glob", arg: pattern });
+        jobs.push({ kind: `bookmark-glob:${provider.id}`, arg: pattern });
     }
     bgScan.prewarm(jobs);
   }
@@ -212,11 +218,11 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
     return `Jumped to ${cwd}`;
   }
 
-  // Switches Claude <-> Codex mode at runtime. Config/bookmarks/teams/session
+  // Switches provider mode at runtime. Config/bookmarks/teams/session
   // log are per-provider (see lib/config.js, lib/teams.js, lib/session-log.js)
   // so cfg is reloaded fresh; every tab's selection/scroll state resets to 0
   // rather than trying to carry over indices into what may be a
-  // differently-shaped tab list (Codex has no Plugin tab — see
+  // differently-shaped tab list (only Claude has a Plugin tab — see
   // lib/constants.js: tabsFor).
   function switchProvider(next) {
     provider = next;
@@ -239,7 +245,7 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
       data = scanAll(cwd, currentProjectAgentsDir(), cfg, provider);
       dataDirty = false;
     }
-    let rows = rowsFor(data, tabKey, projectMode, cfg);
+    let rows = rowsFor(data, tabKey, projectMode, cfg, provider);
     if (selIndex[sKey] >= rows.length)
       selIndex[sKey] = Math.max(0, rows.length - 1);
     const viewHeight = listViewHeight(
@@ -285,7 +291,7 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
     else if (key.name === "left")
       tabIndex = (tabIndex + tabs.length - 1) % tabs.length;
     else if (key.name === "right") tabIndex = (tabIndex + 1) % tabs.length;
-    else if (key.str === "p") switchProvider(provider.id === "codex" ? CLAUDE_PROVIDER : CODEX_PROVIDER);
+    else if (key.str === "p") switchProvider(nextProvider(provider));
     else if (key.name === "up") {
       let next = Math.max(0, selIndex[sKey] - 1);
       while (next > 0 && rows[next] && rows[next].kind === "section")
@@ -337,7 +343,7 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
       const row = rows[selIndex[sKey]];
       if (row && row.kind === "bookmark") status = jumpToProject(row.root);
     } else if (key.name === "return") {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row) {
         if (tabKey === "sessions") {
@@ -360,28 +366,28 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
         }
       }
     } else if (key.str === "a" && tabKey === "sessions") {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && row.kind === "session")
         status = await pickAgentAndResume(row, data, provider);
     } else if (key.name === "v") {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) await viewFile(row);
     } else if (key.name === "e" && data[tabKey].writable) {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) status = await editAgent(row);
     } else if (key.name === "x" && data[tabKey].writable) {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) {
         status = row.linked
           ? untrackPluginAgent(cfg, row, provider)
-          : await deleteAgent(row);
+          : await deleteAgent(row, provider);
       }
     } else if (key.name === "x" && tabKey === "teams") {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && row.kind === "team")
         status = await deleteTeamFlow(row.teamId, teamCtx(data));
@@ -389,11 +395,11 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
       key.name === "c" &&
       !(tabKey === "project" && projectMode === "bookmarks")
     ) {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) status = await copyAgentFlow(row, cwd, cfg, provider);
     } else if (key.str === "u" && tabKey === "plugin") {
-      rows = rowsFor(data, tabKey, projectMode, cfg);
+      rows = rowsFor(data, tabKey, projectMode, cfg, provider);
       const row = rows[selIndex[sKey]];
       if (row && !row.virtual) status = toggleTrackedPluginAgent(cfg, row, provider);
     } else if (key.str === "/") {
@@ -474,13 +480,14 @@ function checkWindowsTerminalRecommendation() {
   });
 }
 
-// CLI flags (--codex/--claude) pick the mode for this launch only — they
+// CLI flags (--claude/--codex/--agy) pick the mode for this launch only — they
 // don't overwrite the persisted mode.json (see lib/config.js: loadMode/
 // saveMode), so the next plain launch still reopens in whatever mode was
 // last active via the in-app 'p' toggle.
 function initialProviderFromArgv(argv) {
   if (argv.includes("--codex")) return CODEX_PROVIDER;
   if (argv.includes("--claude")) return CLAUDE_PROVIDER;
+  if (argv.includes("--agy") || argv.includes("--antigravity")) return ANTIGRAVITY_PROVIDER;
   return getProvider(loadMode());
 }
 
@@ -546,6 +553,7 @@ const USAGE = `Usage: lsagents [options]
 Options:
   --claude       Launch in Claude mode (this run only)
   --codex        Launch in Codex mode (this run only)
+  --agy          Launch in Antigravity mode (this run only; or --antigravity)
   --update       Update agent-wizard to the latest version
   -v, --version  Print the installed version
   -h, --help     Show this help message

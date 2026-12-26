@@ -1,6 +1,31 @@
 # Handoff
 
-## 2026-12-08: sessions not saved to Sessions tab — done, uncommitted
+## 2026-12-26: Antigravity (`agy`) support — done, uncommitted
+
+Design: `docs/superpowers/specs/2026-12-26-antigravity-support-design.md`. Changes: `CHANGELOG.md`.
+
+### Findings (`agy` 1.6.4)
+- Loads `<root>/.agents/agents/<name>.md` and `<name>/agent.md` (launch-tested with `-p`). User's own testing found nested does nothing; we create flat only. Does not load `<name>/SKILL.md`.
+- Global agents: `~/.gemini/config/agents/`. `~/.agents/agents/` was `unknown agent` from another cwd.
+- Untrusted folders list no agents. Test with `--settings '{"trustedWorkspaces":["<dir>"]}'`.
+- `--agent` matches the frontmatter `name`. No preset session ID, no system-prompt flag.
+- No `tools` key = small read-only set.
+- `history.jsonl` gets a row with `conversationId`, `workspace` (= launch cwd) on the first prompt; `-p` runs add none.
+
+### Verified
+- `npm test` (61 pass).
+- Real `agy` in a pty: "+ New agent" with Skip and with the interactive `-i` finish; `-p` drafts; launch (including from a subfolder) logged by the watcher ~1s after the first prompt; resume kept conversation and agent.
+- TUI under a temp `HOME`: `b` and `p` in all three modes, mode persisted across relaunch, glob bookmark listed in Antigravity mode.
+- Not run against `agy`: promote-to-lead, team roster.
+- Test tip: `--settings` replaces the saved trust list, and `agy` treats text plus immediate Enter as a paste.
+
+### Open / known issues
+- Two `agy` launches in one folder can swap agent names (same as Codex).
+- Plugin tab for `agy` plugins not done.
+- `ANTIGRAVITY_PROVIDER` uses `~/.gemini` with no env override.
+- `mush/mushx/.agents/agents/` (user's project, untouched) has empty folders beside the flat files.
+
+## 2026-12-08: sessions not saved to Sessions tab — done
 
 - Root cause: log written only after `spawnSync` returned; terminal close or reboot lost it. Details in `CHANGELOG.md`.
 - Codex: detached `lib/session-watch.js` logs the new session mid-run. Verified with real `codex` 0.169 in a pty: logged about 11s after launch (startup prompt included), record survived SIGHUP, helper exited.
@@ -20,7 +45,7 @@
 - A launch killed before its first message leaves a row with no preview that cannot be resumed.
 - A session started by hand in the same folder, newest at exit, can still be logged under the launched agent.
 
-## 2026-12-07: recommended agents missed `kotlin-engineer` — done, uncommitted
+## 2026-12-07: recommended agents missed `kotlin-engineer` — done
 
 - Root cause: Gradle projects were tagged `java` only (`lib/detect.js`).
 - Fix and details: see `CHANGELOG.md` (this project's recent-changes file). Tests in `lib/detect.test.js`.

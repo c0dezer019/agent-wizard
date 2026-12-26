@@ -6,6 +6,8 @@ header box reads the first 4 lines here on startup (see
 any user-visible change, same turn as the code/README update, so the header
 stays accurate.
 
+- 2026-12-26: Antigravity (agy) mode: press p to cycle Claude, Codex, Antigravity.
+- 2026-12-26: Fixed multi-line descriptions showing as ">-", and glob bookmarks missing Codex projects.
 - 2026-12-08: Sessions are now saved at launch, so closing the terminal or rebooting no longer loses them.
 - 2026-12-07: Recommended agents now detects Kotlin/Android, Flutter and Swift projects (details in CHANGELOG.md).
 - 2026-12-07: Fixed scrolling overshoot and slow first search: arrow keys no longer rescan the disk, held-key repeats are coalesced, and slow directory walks run in the background (details in CHANGELOG.md).

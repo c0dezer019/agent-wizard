@@ -4,6 +4,31 @@ Detailed engineering log (what changed, why, measured impact). The short
 user-facing summary lives in `RELEASE_NOTES.md`, which also feeds the TUI
 header.
 
+## 2026-12-26 — Antigravity (`agy`) support
+
+### Change
+- Third provider mode (`p` cycles Claude → Codex → Antigravity; `--agy`).
+  `lib/provider.js`, new `lib/antigravity-sessions.js`, three
+  `*.antigravity.md` prompts, `lib/antigravity.test.js`.
+- Project agents `.agents/agents/<name>.md`, user agents
+  `~/.gemini/config/agents/`. `<name>/agent.md` is listed, never created.
+  `lib/scan.js`, `lib/actions.js` (duplicate check, copy, delete).
+- Mode persistence, footer, help and hotkeys handle three providers.
+  `lib/config.js`, `lib/render.js`, `lib/help.js`, `agent-wizard.js`.
+- Docs: `README.md`, `CLAUDE.md`, `RELEASE_NOTES.md`, design and plan under
+  `docs/superpowers/`.
+
+### Why not `<name>/SKILL.md` or `~/.agents/agents/`
+`agy` 1.6.4 answered `unknown agent` for both (global case: run from another
+folder).
+
+### Unrelated fixes
+- Glob bookmarks only matched projects containing `.claude/agents`, also in
+  Codex mode. They now check the active provider's folder (`lib/bg-scan.js`,
+  `lib/scan.js`, `lib/render.js`).
+- A block-scalar `description: >-` in frontmatter was shown as `>-`
+  (`lib/scan-frontmatter.js`).
+
 ## 2026-12-08 — Sessions missing from the Sessions tab
 
 ### Symptom

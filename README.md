@@ -14,6 +14,24 @@ On terminals that speak iTerm2's or Kitty's inline-image protocol, that header b
 
 Same terminals also get the wizard mid-spell (`assets/spell.png`) popping up at a random spot on screen while you answer "+ New agent"'s questions — a new random spot each question, purely decorative.
 
+## Providers: Claude Code, Codex, Antigravity
+
+`p` cycles Claude → Codex → Antigravity and remembers the choice. `--claude`, `--codex` and `--agy` (or `--antigravity`) pick a mode for one run. Only Claude mode has a Plugin tab. The rest of this README describes Claude mode.
+
+Antigravity (`agy`):
+
+| | |
+|---|---|
+| Project agents | `<project>/.agents/agents/<name>.md` |
+| User agents | `~/.gemini/config/agents/<name>.md` |
+| Launch | `agy --agent <name>` |
+| Resume | `agy --resume=<id> --agent <name>` |
+
+- Existing `<name>/agent.md` agents are listed too; new ones are always flat files. `agy` does not load `<name>/SKILL.md`.
+- `agy` loads project agents only in folders you have trusted.
+- New agents get a `tools:` line, since without one `agy` grants only a small read-only set.
+- Sessions appear in the Sessions tab once you send the first prompt. The ID and preview come from `~/.gemini/antigravity-cli/history.jsonl`; the wizard's own log is `~/.gemini/agent-wizard/sessions.json`.
+
 ## Install
 
 **macOS/Linux:**
@@ -122,7 +140,8 @@ The Teams tab groups agents into named teams: one **orchestrator** slot plus a g
 - `lib/detect.js` — detects cwd's stack from manifest files/deps, matches agent name/description against detected keywords, backs the User tab's `recommended agents:` / `others:` split; also scores agents for the team-builder orchestrator picker (`roleContextScore`) and the promote-to-lead seniority picker (`seniorityScore`)
 - `lib/teams.js` — load/save/validate teams (`~/.claude/agent-wizard/teams.json`) and the pure create/rename/delete/set-orchestrator/add-member/remove-member mutators, backs the Teams tab
 - `lib/session-log.js` — agent-wizard's own record of launched/resumed sessions (`~/.claude/agent-wizard/sessions.json`), backs the Sessions tab
-- `lib/session-watch.js` — detached helper that logs a new Codex session while it is still running
+- `lib/session-watch.js` — detached helper that logs a new Codex or Antigravity session while it is still running
+- `lib/antigravity-sessions.js` — finds `agy` conversation IDs and previews in its `history.jsonl`
 - `lib/sessions.js` — the one bit borrowed from Claude Code's own storage: locates `~/.claude/projects/<encoded-path>/` checks whether a session wrote a transcript, finds new session IDs (after `/clear`) from `.jsonl` filenames, and reads the preview line
 - `install.sh` — macOS/Linux installer (symlinks into a bin dir on `PATH`)
 - `install.ps1` — Windows installer (symlink, or shim fallback without Developer Mode/admin)

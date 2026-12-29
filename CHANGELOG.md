@@ -4,6 +4,33 @@ Detailed engineering log (what changed, why, measured impact). The short
 user-facing summary lives in `RELEASE_NOTES.md`, which also feeds the TUI
 header.
 
+## 2026-12-29 — Local (per-project) teams
+
+### Problem
+Teams had no scope: every team showed everywhere, and "Create new agent" /
+"Promote" in the team builder always wrote User-scope agents, so a team made
+of a project's agents could not be built.
+
+### Change
+- Optional `projectRoot` per team in `teams.json`; none means global, so
+  existing teams are unchanged. `lib/teams.js` (`teamsForProject`),
+  `lib/scan.js`, `lib/actions.js`, `lib/render.js`, `agent-wizard.js`.
+- "+ New team" asks project or global. Local teams: project-only
+  orchestrator, project + user members, new/promoted agents land in the project.
+- Create and rename refuse a name already used by a team visible in the current
+  project. A global team can still share a name with another project's local team.
+- Tests: `lib/teams.test.js`.
+
+### Unrelated bug fixed
+In a bookmark project, the team flows passed the launch cwd with the
+bookmark's agents dir (`teamCtx` in `agent-wizard.js`). The picker labelled
+bookmark agents "(cwd)", listed them twice and dropped the real cwd's agents.
+
+### Unrelated bug fixed
+Promote-to-lead's plain copy kept the source agent's `name`, leaving two agents
+with one name and recording the source's name as orchestrator. The copy now
+carries the new name (`renameAgentRaw` in `lib/actions.js`).
+
 ## 2026-12-26 — Antigravity (`agy`) support
 
 ### Change

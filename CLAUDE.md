@@ -25,7 +25,7 @@ No lint/build/typecheck config — plain Node, no npm dependencies (only built-i
 - Project: `<cwd>/.claude/agents/`, plus a bookmarks list (`~/.claude/agent-wizard/config.json`) of other project folders — `lib/config.js`.
 - User: `~/.claude/agents/`, merged with "tracked" plugin agents (pointer-only, never copied) and split into `team leads:` / `recommended agents:` / `others:` sections via `lib/detect.js` (stack detection from manifest files + `roleContextScore`/`seniorityScore` heuristics also used by the team builder).
 - Plugin: `~/.claude/plugins/marketplaces/**/agents/*.md`, read-only except for tracking.
-- Teams: `~/.claude/agent-wizard/teams.json`, managed by `lib/teams.js` (pure create/rename/delete/set-orchestrator/add-member/remove-member mutators). An assigned team gets a managed HTML-comment-delimited block appended to the orchestrator's agent file, rewritten in place on any team change.
+- Teams: `~/.claude/agent-wizard/teams.json`, managed by `lib/teams.js` (pure create/rename/delete/set-orchestrator/add-member/remove-member mutators). A team with `projectRoot` is local to that project: filter for display/name checks with `teamsForProject`, but always pass the full list to `saveTeams`. An assigned team gets a managed HTML-comment-delimited block appended to the orchestrator's agent file, rewritten in place on any team change.
 - Sessions: agent-wizard's own launch/resume log (`~/.claude/agent-wizard/sessions.json`, `lib/session-log.js`), scoped to whichever project is active; `lib/sessions.js`/`lib/codex-sessions.js` recover the real session ID from Claude Code's/Codex's own storage (`~/.claude/projects/<encoded-path>/`) — the only thing read from there.
 
 **Other key modules:**

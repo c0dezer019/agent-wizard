@@ -6,6 +6,7 @@ header box reads the first 4 lines here on startup (see
 any user-visible change, same turn as the code/README update, so the header
 stays accurate.
 
+- 2026-12-29: Teams can now be local to a project, built from (and creating) that project's agents.
 - 2026-12-26: Antigravity (agy) mode: press p to cycle Claude, Codex, Antigravity.
 - 2026-12-26: Fixed multi-line descriptions showing as ">-", and glob bookmarks missing Codex projects.
 - 2026-12-08: Sessions are now saved at launch, so closing the terminal or rebooting no longer loses them.

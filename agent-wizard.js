@@ -194,7 +194,8 @@ async function listLoop(initialProvider = CLAUDE_PROVIDER) {
   function teamCtx(currentData) {
     return {
       cwd,
-      cwdAgentsDir: currentProjectAgentsDir(),
+      cwdAgentsDir,
+      projectRoot: activeProjectRoot(),
       cfg,
       imageLogo,
       spellBase64,

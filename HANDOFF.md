@@ -1,5 +1,24 @@
 # Handoff
 
+## 2026-12-29: local (per-project) teams — done, uncommitted
+
+Details in `CHANGELOG.md`.
+
+### Decisions
+- Scope is `team.projectRoot` in the global `<configHome>/agent-wizard/teams.json`, not a file in the repo: refs store absolute paths.
+- Never filter inside `loadTeams`; every flow saves the full list back.
+- Local orchestrator must be a project agent, so a project roster is never written into a user agent.
+
+### Verified
+- `npm test` (69 pass).
+- Claude mode in a pty, temp `HOME`: local team from a bookmark project (pick orchestrator and member, create a member via manual template); same-named local team in the launch project via promote (plain copy); reassign moved the roster block; delete removed only that team and its block.
+- Found by that run: promote's plain copy kept the source's `name`. Fixed (`renameAgentRaw`).
+- Not driven by hand: rename, promote with auto-draft or interactive finish, Codex and `agy` modes.
+
+### Open / suggestions
+- Existing global teams that mix in project agents (e.g. "Coding" with `mushx` agents) stay global; no UI to change a team's scope.
+- Renaming or moving a project folder hides its local teams.
+
 ## 2026-12-26: Antigravity (`agy`) support — done, uncommitted
 
 Design: `docs/superpowers/specs/2026-12-26-antigravity-support-design.md`. Changes: `CHANGELOG.md`.
